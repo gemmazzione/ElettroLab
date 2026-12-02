@@ -53,6 +53,32 @@ export interface EaState {
   errors: { qid: string; at: string }[];
   /** Ultima sessione aperta */
   current: string;
+  /** Preferiti: 'tip:…', 'comp:…', 'fc:…' */
+  favorites: string[];
+  /** Ripasso delle flashcard */
+  cards: Record<string, ReviewItem>;
+  /** Quaderno di cantiere */
+  journal: JournalEntry[];
+  /** Migliore punteggio per scenario di troubleshooting */
+  ts: Record<string, { best: number; at: string; correct: boolean }>;
+  /** Sessioni brevi di «Studio in cantiere» completate */
+  quick: number;
+  /** Flashcard generate dal tutor dagli appunti (da revisionare) */
+  custom: { id: string; front: string; back: string; source: string; reviewed: boolean }[];
+  updated: string;
+}
+
+export interface JournalEntry {
+  id: string;
+  date: string;
+  work: string;
+  components: string;
+  problems: string;
+  questions: string;
+  notes: string;
+  learned: string;
+  /** Foto salvate nel browser (IndexedDB), non sincronizzate */
+  photoIds: string[];
   updated: string;
 }
 
@@ -67,7 +93,7 @@ export function addDays(iso: string, n: number): string {
 }
 
 export function emptyState(): EaState {
-  return { version: 1, settings: { passScore: 85, dailyGoalMin: 60 }, minutes: {}, lessons: {}, attempts: [], review: {}, errors: [], current: SESSIONS[0]!.id, updated: '' };
+  return { version: 1, settings: { passScore: 85, dailyGoalMin: 60 }, minutes: {}, lessons: {}, attempts: [], review: {}, errors: [], current: SESSIONS[0]!.id, favorites: [], cards: {}, journal: [], ts: {}, quick: 0, custom: [], updated: '' };
 }
 
 export function normalizeState(raw: unknown): EaState {
@@ -84,6 +110,12 @@ export function normalizeState(raw: unknown): EaState {
     attempts: Array.isArray(o.attempts) ? o.attempts : [],
     review: o.review && typeof o.review === 'object' ? o.review : {},
     errors: Array.isArray(o.errors) ? o.errors : [],
+    favorites: Array.isArray(o.favorites) ? o.favorites : [],
+    cards: o.cards && typeof o.cards === 'object' ? o.cards : {},
+    journal: Array.isArray(o.journal) ? o.journal : [],
+    ts: o.ts && typeof o.ts === 'object' ? o.ts : {},
+    quick: typeof o.quick === 'number' ? o.quick : 0,
+    custom: Array.isArray(o.custom) ? o.custom : [],
   };
 }
 
@@ -120,8 +152,69 @@ export function mergeStates(a: EaState | null, b: EaState | null): EaState {
   const review = { ...a.review };
   for (const [k, v] of Object.entries(b.review)) if (!review[k] || v.seen > review[k]!.seen) review[k] = v;
   const errors = [...a.errors, ...b.errors].sort((x, y) => (x.at < y.at ? 1 : -1)).filter((e, i, arr) => arr.findIndex((x) => x.qid === e.qid && x.at === e.at) === i).slice(0, 40);
-  return { ...newer, minutes, lessons, attempts, review, errors };
+  const cards = { ...a.cards };
+  for (const [k, v] of Object.entries(b.cards)) if (!cards[k] || v.seen > cards[k]!.seen) cards[k] = v;
+  const jm = new Map(a.journal.map((j) => [j.id, j]));
+  for (const j of b.journal) if (!jm.has(j.id) || j.updated > jm.get(j.id)!.updated) jm.set(j.id, j);
+  const ts = { ...a.ts };
+  for (const [k, v] of Object.entries(b.ts)) if (!ts[k] || v.best > ts[k]!.best) ts[k] = v;
+  return { ...newer, minutes, lessons, attempts, review, errors, cards, ts, journal: [...jm.values()].sort((x, y) => (x.date < y.date ? 1 : -1)), favorites: [...new Set([...newer.favorites])], quick: Math.max(a.quick, b.quick), custom: [...new Map([...a.custom, ...b.custom].map((c) => [c.id, c])).values()] };
 }
+
+// ------------------------------------------------------------------ punti esperienza, livelli e traguardi
+
+/** Punti esperienza: 1 per minuto di studio, 10 per risposta giusta agli esami, 50 per sessione completata, 30 per scenario risolto, 5 per flashcard ripassata correttamente. */
+export function xp(s: EaState): number {
+  const min = Math.floor(totalMinutes(s));
+  const correct = s.attempts.reduce((a, t) => a + t.correct, 0);
+  const done = Object.values(s.lessons).filter((l) => l.done).length;
+  const ts = Object.values(s.ts).filter((t) => t.correct).length;
+  const fc = Object.values(s.cards).reduce((a, c) => a + c.correct, 0);
+  return min + correct * 10 + done * 50 + ts * 30 + fc * 5 + s.quick * 10;
+}
+
+export interface Badge {
+  id: string;
+  label: string;
+  description: string;
+  earned: boolean;
+}
+
+export function badges(s: EaState): Badge[] {
+  const passed = s.attempts.filter((a) => a.passed);
+  const best = (n: number) => streakMax(s) >= n;
+  const moduleDone = (m: string) => SESSIONS.filter((x) => x.moduleId === m).every((x) => isDone(s, x.id));
+  const B = (id: string, label: string, description: string, earned: boolean): Badge => ({ id, label, description, earned });
+  return [
+    B('primo-esame', 'Primo esame superato', 'Supera un esame di lezione.', passed.length > 0),
+    B('cento', 'Cento su cento', 'Ottieni 100/100 in un esame.', s.attempts.some((a) => a.score === 100 && a.total >= 5)),
+    B('settimana', 'Settimana completata', 'Supera un esame settimanale.', s.attempts.some((a) => a.kind === 'week' && a.passed)),
+    B('serie7', 'Sette giorni di fila', 'Studia almeno 5 minuti per 7 giorni consecutivi.', best(7)),
+    B('serie30', 'Trenta giorni di fila', 'Studia almeno 5 minuti per 30 giorni consecutivi.', best(30)),
+    B('ore10', 'Dieci ore di studio', 'Accumula 10 ore di studio.', totalMinutes(s) >= 600),
+    B('flash50', 'Memoria allenata', 'Ripassa correttamente 50 flashcard.', Object.values(s.cards).reduce((a, c) => a + c.correct, 0) >= 50),
+    B('guasti', 'Cacciatore di guasti', 'Risolvi 5 scenari di troubleshooting.', Object.values(s.ts).filter((t) => t.correct).length >= 5),
+    B('quaderno', 'Quaderno di cantiere', 'Scrivi 5 note nel quaderno.', s.journal.length >= 5),
+    B('modulo1', 'Elettrotecnica fondamentale', 'Completa il modulo 1.', moduleDone('m1')),
+  ];
+}
+
+/** Serie più lunga di giorni consecutivi (≥ 5 minuti). */
+export function streakMax(s: EaState): number {
+  const days = Object.entries(s.minutes).filter(([, m]) => m >= 5).map(([d]) => d).sort();
+  let best = 0;
+  let cur = 0;
+  let prev = '';
+  for (const d of days) {
+    cur = prev && addDays(prev, 1) === d ? cur + 1 : 1;
+    best = Math.max(best, cur);
+    prev = d;
+  }
+  return best;
+}
+
+/** Moduli completati (tutte le sessioni superate): danno diritto a un attestato interno. */
+export const completedModules = (s: EaState) => [...new Set(SESSIONS.map((x) => x.moduleId))].filter((m) => SESSIONS.filter((x) => x.moduleId === m).every((x) => isDone(s, x.id)));
 
 // ------------------------------------------------------------------ tempo di studio
 
@@ -256,10 +349,28 @@ export function skillStats(s: EaState): SkillStat[] {
   });
 }
 
-/** Livello indicativo dal punteggio d'esame medio e dalle lezioni superate. */
-export function techLevel(s: EaState): { n: number; label: string } {
-  const LEVELS = ['Apprendista', 'Elettricista junior', 'Tecnico elettrico', 'Tecnico industriale', 'Tecnico di automazione', 'Specialista IT/OT'];
-  const done = SESSIONS.filter((x) => isDone(s, x.id)).length;
-  const n = Math.min(LEVELS.length - 1, Math.floor((done / SESSIONS.length) * LEVELS.length));
-  return { n: n + 1, label: LEVELS[n]! };
+/** Livelli tecnici: soglie di punti esperienza (il percorso completo vale circa 25 000 punti). */
+export const LEVELS = [
+  { xp: 0, label: 'Apprendista' },
+  { xp: 1500, label: 'Elettricista junior' },
+  { xp: 5000, label: 'Tecnico elettrico' },
+  { xp: 10000, label: 'Tecnico industriale' },
+  { xp: 16000, label: 'Tecnico di automazione' },
+  { xp: 23000, label: 'Specialista IT/OT' },
+];
+
+export function techLevel(s: EaState): { n: number; label: string; xp: number; next: number | null } {
+  const points = xp(s);
+  let n = 0;
+  LEVELS.forEach((l, i) => points >= l.xp && (n = i));
+  return { n: n + 1, label: LEVELS[n]!.label, xp: points, next: LEVELS[n + 1]?.xp ?? null };
 }
+
+/** Ripasso di una flashcard (stessi intervalli delle domande). */
+export function recordCard(s: EaState, id: string, ok: boolean, now = new Date()): EaState {
+  return { ...s, cards: { ...s.cards, [id]: nextReview(s.cards[id], ok, today(now), now.toISOString()) } };
+}
+
+export const dueCards = (s: EaState, now = today()) => Object.entries(s.cards).filter(([, r]) => r.due <= now).map(([id]) => id);
+
+export const toggleFavorite = (s: EaState, key: string): EaState => ({ ...s, favorites: s.favorites.includes(key) ? s.favorites.filter((x) => x !== key) : [...s.favorites, key] });

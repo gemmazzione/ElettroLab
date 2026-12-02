@@ -181,6 +181,134 @@ function ensureExtras(): void
     }
 }
 
+/** POST JSON verso un servizio esterno; restituisce [codice HTTP, corpo] (codice 0 se non raggiungibile). */
+function httpPostJson(string $url, array $headers, array $payload, int $timeout = 60): array
+{
+    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $h = array_merge(['Content-Type: application/json', 'User-Agent: ElectroLab'], $headers);
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => $json, CURLOPT_HTTPHEADER => $h, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 10]);
+        $out = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        return [$code, is_string($out) ? $out : ''];
+    }
+    $ctx = stream_context_create(['http' => ['method' => 'POST', 'timeout' => $timeout, 'header' => implode("\r\n", $h) . "\r\n", 'content' => $json, 'ignore_errors' => true]]);
+    $out = @file_get_contents($url, false, $ctx);
+    $code = 0;
+    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
+        $code = (int) $m[1];
+    }
+    return [$code, is_string($out) ? $out : ''];
+}
+
+// ------------------------------------------------------------------ tutor AI (Electro Academy)
+
+/** Configurazione del tutor: null se manca la chiave (la crea la GitHub Action dai secrets). */
+function aiConfig(): ?array
+{
+    $c = cfg();
+    $ai = $c['ai'] ?? null;
+    if (!is_array($ai) || empty($ai['key']) || empty($ai['model'])) {
+        return null;
+    }
+    return [
+        'provider' => ($ai['provider'] ?? 'openai') === 'anthropic' ? 'anthropic' : 'openai',
+        'model' => (string) $ai['model'],
+        'key' => (string) $ai['key'],
+        'daily' => max(1, (int) ($ai['daily'] ?? 40)),
+    ];
+}
+
+/** Regole del tutor, fissate sul server. */
+function aiSystem(): string
+{
+    return implode("\n", [
+        'Sei il tutor di Electro Academy, un percorso di studio in italiano di elettrotecnica, impianti elettrici civili e industriali, automazione e informatica industriale, per un elettricista apprendista.',
+        'Regole: rispondi in italiano, in modo chiaro e tecnicamente accurato, spiegando sempre il perché fisico. Usa formule LaTeX tra simboli di dollaro quando servono.',
+        'Distingui esplicitamente fatti verificati, ipotesi e informazioni incerte. Non inventare articoli di norme, valori di tabelle normative, specifiche tecniche o collegamenti elettrici: se non sei sicuro dillo e indica dove verificare (testo della norma vigente, datasheet del costruttore).',
+        'Non dare istruzioni per lavorare su impianti in tensione: ricorda che i lavori elettrici richiedono persone qualificate (PES/PAV), procedure e DPI secondo la CEI 11-27.',
+        'Quando generi esercizi, fornisci la soluzione con il procedimento. Quando correggi una risposta aperta, indica cosa è giusto, cosa manca e un voto in centesimi.',
+    ]);
+}
+
+function aiUsedToday(int $userId): int
+{
+    $st = db()->prepare('SELECT data FROM el_cache WHERE k = ?');
+    $st->execute(['aiuse:' . $userId . ':' . gmdate('Y-m-d')]);
+    $v = $st->fetchColumn();
+    return is_string($v) ? (int) $v : 0;
+}
+
+function aiCount(int $userId): void
+{
+    $k = 'aiuse:' . $userId . ':' . gmdate('Y-m-d');
+    $n = aiUsedToday($userId) + 1;
+    $pdo = db();
+    $pdo->prepare('DELETE FROM el_cache WHERE k = ?')->execute([$k]);
+    $pdo->prepare('INSERT INTO el_cache (k, data, created_at) VALUES (?, ?, ?)')->execute([$k, (string) $n, now()]);
+}
+
+/**
+ * Chiede una risposta al modello. $messages: [{role: user|assistant, content: string}], ultimo dell'utente;
+ * $image: data URL JPEG/PNG opzionale allegata all'ultimo messaggio. Risposte identiche in cache per 30 giorni.
+ */
+function aiAsk(array $ai, string $context, array $messages, ?string $image): array
+{
+    $system = aiSystem() . ($context !== '' ? "\n\nContesto dello studente (dall'app):\n" . mb_substr($context, 0, 4000) : '');
+    $key = 'ai:' . sha1($ai['provider'] . '|' . $ai['model'] . '|' . $system . '|' . json_encode($messages) . '|' . sha1((string) $image));
+    $st = db()->prepare('SELECT data, created_at FROM el_cache WHERE k = ?');
+    $st->execute([$key]);
+    $row = $st->fetch();
+    if ($row && strtotime($row['created_at'] . ' UTC') > time() - 30 * 86400) {
+        return ['text' => $row['data'], 'cached' => true];
+    }
+    $img = null;
+    if ($image && preg_match('#^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$#', $image, $m)) {
+        $img = ['mime' => $m[1], 'data' => $m[2]];
+    }
+    $last = count($messages) - 1;
+    if ($ai['provider'] === 'anthropic') {
+        $msgs = [];
+        foreach ($messages as $i => $msg) {
+            $content = [['type' => 'text', 'text' => $msg['content']]];
+            if ($i === $last && $img) {
+                array_unshift($content, ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $img['mime'], 'data' => $img['data']]]);
+            }
+            $msgs[] = ['role' => $msg['role'], 'content' => $content];
+        }
+        [$code, $out] = httpPostJson('https://api.anthropic.com/v1/messages', ['x-api-key: ' . $ai['key'], 'anthropic-version: 2023-06-01'], ['model' => $ai['model'], 'max_tokens' => 2000, 'system' => $system, 'messages' => $msgs]);
+        $j = json_decode($out, true);
+        $text = '';
+        foreach (($j['content'] ?? []) as $c) {
+            if (($c['type'] ?? '') === 'text') {
+                $text .= $c['text'];
+            }
+        }
+    } else {
+        $msgs = [['role' => 'system', 'content' => $system]];
+        foreach ($messages as $i => $msg) {
+            if ($i === $last && $img) {
+                $msgs[] = ['role' => $msg['role'], 'content' => [['type' => 'text', 'text' => $msg['content']], ['type' => 'image_url', 'image_url' => ['url' => $image]]]];
+            } else {
+                $msgs[] = ['role' => $msg['role'], 'content' => $msg['content']];
+            }
+        }
+        [$code, $out] = httpPostJson('https://api.openai.com/v1/chat/completions', ['Authorization: Bearer ' . $ai['key']], ['model' => $ai['model'], 'messages' => $msgs]);
+        $j = json_decode($out, true);
+        $text = (string) ($j['choices'][0]['message']['content'] ?? '');
+    }
+    if ($code < 200 || $code >= 300 || $text === '') {
+        $err = is_array($j ?? null) ? ($j['error']['message'] ?? '') : '';
+        fail(502, 'Il servizio AI non ha risposto' . ($code ? " (codice $code)" : '') . ($err ? ': ' . mb_substr((string) $err, 0, 200) : '.'));
+    }
+    $pdo = db();
+    $pdo->prepare('DELETE FROM el_cache WHERE k = ?')->execute([$key]);
+    $pdo->prepare('INSERT INTO el_cache (k, data, created_at) VALUES (?, ?, ?)')->execute([$key, $text, now()]);
+    return ['text' => $text, 'cached' => false];
+}
+
 /** Scarica un URL (HTTPS) con un tempo massimo; null se non raggiungibile. */
 function httpGet(string $url, int $timeout = 25): ?string
 {

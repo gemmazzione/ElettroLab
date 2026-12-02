@@ -204,6 +204,42 @@ try {
             upsertState($u['id'], ['pv' => $json]);
             ok();
 
+        // -------------------------------------------------------------- Electro Academy: tutor AI
+        case 'tutor_status':
+            $u = requireUser();
+            ensureExtras();
+            $ai = aiConfig();
+            ok($ai ? ['configured' => true, 'provider' => $ai['provider'], 'model' => $ai['model'], 'daily' => $ai['daily'], 'used' => aiUsedToday((int) $u['id'])] : ['configured' => false]);
+
+        case 'tutor':
+            $u = requireUser();
+            ensureExtras();
+            $ai = aiConfig();
+            if (!$ai) {
+                fail(503, 'Tutor non configurato: manca la chiave API sul server.');
+            }
+            if (aiUsedToday((int) $u['id']) >= $ai['daily']) {
+                fail(429, 'Limite giornaliero di domande al tutor raggiunto.');
+            }
+            $b = body();
+            $messages = [];
+            foreach (array_slice(is_array($b['messages'] ?? null) ? $b['messages'] : [], -12) as $m) {
+                $role = ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
+                $content = mb_substr(trim((string) ($m['content'] ?? '')), 0, 6000);
+                if ($content !== '') {
+                    $messages[] = ['role' => $role, 'content' => $content];
+                }
+            }
+            if (!$messages || end($messages)['role'] !== 'user') {
+                fail(400, 'Domanda mancante.');
+            }
+            $image = isset($b['image']) && is_string($b['image']) && strlen($b['image']) < 2500000 ? $b['image'] : null;
+            $res = aiAsk($ai, mb_substr((string) ($b['context'] ?? ''), 0, 4000), $messages, $image);
+            if (!$res['cached']) {
+                aiCount((int) $u['id']);
+            }
+            ok($res + ['used' => aiUsedToday((int) $u['id']), 'daily' => $ai['daily']]);
+
         // -------------------------------------------------------------- Electro Academy: progressi
         case 'ea':
             $u = requireUser();

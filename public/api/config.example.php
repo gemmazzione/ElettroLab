@@ -8,4 +8,6 @@ return [
     'password' => '',
     // Codice da inserire una sola volta per creare l'amministratore (vuoto = disattivato)
     'setup_token' => '',
+    // Tutor AI di Electro Academy (facoltativo): provider 'openai' o 'anthropic', modello, chiave, domande al giorno per utente
+    // 'ai' => ['provider' => 'openai', 'model' => '...', 'key' => '...', 'daily' => 40],
 ];

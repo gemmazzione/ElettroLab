@@ -127,6 +127,18 @@ let last = 0;
 for (let i = 0; i < 12; i++) last = (await bad('login', { username: 'nessuno', password: 'xxxxxxxxx' })).status;
 check('dopo 10 tentativi falliti → 429', last === 429, String(last));
 
+// Electro Academy: progressi e tutor (senza chiave configurata)
+r = await admin('ea_save', { ea: { version: 1, minutes: { '2026-12-01': 30 } } });
+check('ea_save salva i progressi', r.status === 200);
+r = await admin('ea');
+check('ea restituisce i progressi salvati', r.data?.ea?.minutes?.['2026-12-01'] === 30);
+r = await admin('tutor_status');
+check('tutor_status senza chiave → non configurato', r.status === 200 && r.data?.configured === false);
+r = await admin('tutor', { messages: [{ role: 'user', content: 'Ciao' }] });
+check('tutor senza chiave → 503', r.status === 503);
+r = await anon('tutor_status');
+check('tutor_status senza accesso → 401', r.status === 401);
+
 r = await admin('user_delete', { id: marioId });
 check('admin elimina l\'utente e i suoi dati', r.status === 200);
 

@@ -118,3 +118,63 @@ describe('Electro Academy: progressi', () => {
     expect(examQuestions(w3).length).toBe(20);
   });
 });
+
+import { CALCULATORS } from '../calculators';
+import { COMPONENTS } from '../components';
+import { FLASHCARDS } from '../flashcards';
+import { evaluateScenario, SCENARIOS } from '../troubleshooting';
+import { badges, recordCard, techLevel, xp } from '../progress';
+import { catalogItem } from '../../../model/catalog';
+
+describe('Electro Academy: contenuti fasi 2 e 3', () => {
+  it('100 chicche, 100 flashcard, 30 componenti, 10 scenari, almeno 10 calcolatori', () => {
+    expect(TIPS.length).toBeGreaterThanOrEqual(100);
+    expect(new Set(TIPS.map((t) => t.id)).size).toBe(TIPS.length);
+    expect(FLASHCARDS.length).toBeGreaterThanOrEqual(100);
+    expect(new Set(FLASHCARDS.map((t) => t.id)).size).toBe(FLASHCARDS.length);
+    expect(COMPONENTS.length).toBeGreaterThanOrEqual(30);
+    expect(SCENARIOS.length).toBe(10);
+    expect(CALCULATORS.length).toBeGreaterThanOrEqual(10);
+  });
+  it('i componenti collegati al laboratorio esistono nel catalogo', () => {
+    for (const c of COMPONENTS) if (c.labId) expect(() => catalogItem(c.labId!), c.id).not.toThrow();
+  });
+  it('ogni scenario ha una causa corretta tra le ipotesi e la valutazione premia metodo e sicurezza', () => {
+    for (const s of SCENARIOS) {
+      expect(s.causes.some((c) => c.id === s.answer), s.id).toBe(true);
+      const useful = s.actions.filter((a) => a.useful).map((a) => a.id);
+      const best = evaluateScenario(s, useful, s.answer);
+      expect(best.score, s.id).toBe(100);
+      const unsafe = s.actions.filter((a) => a.unsafe).map((a) => a.id);
+      if (unsafe.length) expect(evaluateScenario(s, [...useful, ...unsafe], s.answer).safety).toBeLessThan(20);
+      expect(evaluateScenario(s, useful, s.causes.find((c) => c.id !== s.answer)!.id).correct).toBe(false);
+    }
+  });
+  it('i calcolatori producono risultati finiti con i valori predefiniti', () => {
+    for (const c of CALCULATORS) {
+      const out = c.compute(Object.fromEntries(c.inputs.map((i) => [i.key, i.value])));
+      expect(out.steps.length, c.id).toBeGreaterThan(0);
+      for (const r of out.results) expect(Number.isFinite(r.value), `${c.id} ${r.label}`).toBe(true);
+    }
+  });
+  it('calcoli di controllo', () => {
+    const run = (id: string, v: Record<string, number>) => {
+      const c = CALCULATORS.find((x) => x.id === id)!;
+      return c.compute({ ...Object.fromEntries(c.inputs.map((i) => [i.key, i.value])), ...v }).results;
+    };
+    expect(run('ohm', { mode: 1, v: 230, r: 23 })[1]!.value).toBeCloseTo(10);
+    expect(run('in-trafo', { kva: 400, v2: 400 })[1]!.value).toBeCloseTo(577.4, 0);
+    expect(run('rifasamento', { p: 100, c1: 0.8, c2: 0.95 })[0]!.value).toBeCloseTo(42.1, 0);
+    expect(run('batterie', { ah: 100, v: 12, dod: 50, eta: 100, load: 100 })[1]!.value).toBeCloseTo(6);
+    expect(run('cavo', { ph: 1, ib: 14, inA: 16, l: 20 })[0]!.value).toBeGreaterThanOrEqual(1.5);
+  });
+  it('punti esperienza, livelli, badge e flashcard', () => {
+    let s = emptyState();
+    expect(techLevel(s).label).toBe('Apprendista');
+    s = recordCard(s, 'f1', true);
+    expect(xp(s)).toBe(5);
+    expect(badges(s).every((b) => !b.earned)).toBe(true);
+    const { state } = recordExam(s, 'lesson', 'm1-l1', [{ qid: 'm1-l1-q1', verdict: 'correct' }], 10);
+    expect(badges(state).find((b) => b.id === 'primo-esame')!.earned).toBe(true);
+  });
+});

@@ -68,6 +68,9 @@ export const api = {
   cei: () => call<{ cei: unknown }>('cei'),
   saveCei: (cei: unknown) => call<object>('cei_save', { cei }),
   ea: () => call<{ ea: unknown }>('ea'),
+  tutorStatus: () => call<{ configured: boolean; provider?: string; model?: string; daily?: number; used?: number }>('tutor_status'),
+  tutor: (messages: { role: 'user' | 'assistant'; content: string }[], context: string, image?: string) =>
+    call<{ text: string; cached: boolean; used: number; daily: number }>('tutor', { messages, context, ...(image ? { image } : {}) }),
   saveEa: (ea: unknown) => call<object>('ea_save', { ea }),
   saveProject: (project: Project) => call<object>('project_save', { project }),
   deleteProject: (id: string) => call<object>('project_delete', { id }),

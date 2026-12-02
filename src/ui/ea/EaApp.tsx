@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, Flame, GraduationCap, LayoutDashboard, Lightbulb, ListChecks, MoreHorizontal, Play, Settings, Target, TrendingUp } from 'lucide-react';
+import { Award, BookMarked, BookOpen, Bot, Calculator, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, Cpu, Flame, GraduationCap, HardHat, Layers, LayoutDashboard, Library, Lightbulb, ListChecks, Menu, NotebookPen, Play, Settings, Target, TrendingUp, Wrench } from 'lucide-react';
 import { MODULES, SESSIONS, sessionById } from '../../academy/ea/curriculum';
 import { questionById } from '../../academy/ea/index';
 import { completion, dueReviews, hasContent, isDone, lastDays, nextExam, nextSession, plannedSession, skillStats, streak, techLevel, today, totalMinutes } from '../../academy/ea/progress';
 import { useEa, type EaView } from '../../academy/ea/store';
 import { TIPS } from '../../academy/ea/tips';
 import { ExamView, LessonView } from './EaLesson';
+import { AchievementsView, CalculatorsView, ComponentsView, TroubleshootingView } from './EaTools1';
+import { CantiereView, FlashcardsView, JournalView, TutorView } from './EaTools2';
+import { SimulatorsView } from './Simulators';
 import { Rich } from './Rich';
 
 /**
@@ -14,12 +17,46 @@ import { Rich } from './Rich';
  * nel simulatore, percorso CEI) restano raggiungibili da «Altro».
  */
 
-const NAV: { id: EaView; label: string; icon: ReactNode }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
+type NavItem = { id: EaView; label: string; icon: ReactNode };
+const GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: 'Studio',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
+      { id: 'percorso', label: 'Percorso', icon: <BookOpen size={18} /> },
+      { id: 'ripasso', label: 'Ripasso', icon: <CalendarClock size={18} /> },
+      { id: 'flashcard', label: 'Flashcard', icon: <Layers size={18} /> },
+      { id: 'cantiere', label: 'Studio in cantiere', icon: <HardHat size={18} /> },
+    ],
+  },
+  {
+    title: 'Pratica',
+    items: [
+      { id: 'simulatori', label: 'Simulatori', icon: <Cpu size={18} /> },
+      { id: 'calcolatori', label: 'Calcolatori', icon: <Calculator size={18} /> },
+      { id: 'guasti', label: 'Troubleshooting', icon: <Wrench size={18} /> },
+      { id: 'componenti', label: 'Enciclopedia', icon: <Library size={18} /> },
+    ],
+  },
+  {
+    title: 'Personale',
+    items: [
+      { id: 'tutor', label: 'Tutor AI', icon: <Bot size={18} /> },
+      { id: 'quaderno', label: 'Quaderno di cantiere', icon: <NotebookPen size={18} /> },
+      { id: 'competenze', label: 'Competenze', icon: <TrendingUp size={18} /> },
+      { id: 'traguardi', label: 'Traguardi', icon: <Award size={18} /> },
+      { id: 'impostazioni', label: 'Impostazioni', icon: <Settings size={18} /> },
+      { id: 'altro', label: 'Lezioni brevi e CEI', icon: <BookMarked size={18} /> },
+    ],
+  },
+];
+const ALL_NAV = GROUPS.flatMap((g) => g.items);
+const MOBILE: NavItem[] = [
+  { id: 'dashboard', label: 'Home', icon: <LayoutDashboard size={18} /> },
   { id: 'percorso', label: 'Percorso', icon: <BookOpen size={18} /> },
-  { id: 'ripasso', label: 'Ripasso', icon: <CalendarClock size={18} /> },
-  { id: 'competenze', label: 'Competenze', icon: <TrendingUp size={18} /> },
-  { id: 'altro', label: 'Altro', icon: <MoreHorizontal size={18} /> },
+  { id: 'cantiere', label: 'Cantiere', icon: <HardHat size={18} /> },
+  { id: 'tutor', label: 'Tutor', icon: <Bot size={18} /> },
+  { id: 'menu' as EaView, label: 'Menu', icon: <Menu size={18} /> },
 ];
 
 /** Tempo di studio: conta solo mentre si è su lezione, esame o ripasso, con la pagina visibile e un'interazione negli ultimi 2 minuti. */
@@ -44,7 +81,7 @@ function useStudyTimer(active: boolean) {
 export function EaApp({ classic }: { classic: ReactNode }) {
   const view = useEa((s) => s.view);
   const go = useEa((s) => s.go);
-  useStudyTimer(view === 'lezione' || view === 'esame' || view === 'ripasso');
+  useStudyTimer(view === 'lezione' || view === 'esame' || view === 'ripasso' || view === 'flashcard' || view === 'simulatori' || view === 'calcolatori' || view === 'guasti' || view === 'componenti' || view === 'tutor');
   const main = useRef<HTMLDivElement>(null);
   useEffect(() => {
     main.current?.scrollTo({ top: 0 });
@@ -62,17 +99,22 @@ export function EaApp({ classic }: { classic: ReactNode }) {
             <div className="text-[0.6875rem] text-slate-500">percorso di 26 settimane</div>
           </div>
         </div>
-        <nav className="space-y-0.5" aria-label="Sezioni di Electro Academy">
-          {[...NAV.slice(0, 4), { id: 'impostazioni' as EaView, label: 'Impostazioni', icon: <Settings size={18} /> }, NAV[4]!].map((n) => (
-            <button
-              key={n.id}
-              onClick={() => go(n.id)}
-              aria-current={current === n.id ? 'page' : undefined}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[0.875rem] ${current === n.id ? 'bg-blue-600/15 font-semibold text-blue-200' : 'text-slate-300 hover:bg-slate-800'}`}
-            >
-              {n.icon}
-              {n.label === 'Altro' ? 'Lezioni brevi e CEI' : n.label}
-            </button>
+        <nav className="space-y-3 overflow-y-auto" aria-label="Sezioni di Electro Academy">
+          {GROUPS.map((g) => (
+            <div key={g.title}>
+              <div className="px-3 pb-1 text-[0.65625rem] font-semibold uppercase tracking-wider text-slate-500">{g.title}</div>
+              {g.items.map((n) => (
+                <button
+                  key={n.id}
+                  onClick={() => go(n.id)}
+                  aria-current={current === n.id ? 'page' : undefined}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[0.84375rem] ${current === n.id ? 'bg-blue-600/15 font-semibold text-blue-200' : 'text-slate-300 hover:bg-slate-800'}`}
+                >
+                  {n.icon}
+                  {n.label}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
       </aside>
@@ -86,10 +128,20 @@ export function EaApp({ classic }: { classic: ReactNode }) {
           {view === 'competenze' && <Skills />}
           {view === 'impostazioni' && <SettingsView />}
           {view === 'altro' && classic}
+          {view === 'cantiere' && <CantiereView />}
+          {view === 'flashcard' && <FlashcardsView />}
+          {view === 'quaderno' && <JournalView />}
+          {view === 'tutor' && <TutorView />}
+          {view === 'simulatori' && <SimulatorsView />}
+          {view === 'calcolatori' && <CalculatorsView />}
+          {view === 'guasti' && <TroubleshootingView />}
+          {view === 'componenti' && <ComponentsView />}
+          {view === 'traguardi' && <AchievementsView />}
+          {view === 'menu' && <MenuView />}
         </div>
         <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-slate-800 bg-slate-900/95 backdrop-blur lg:hidden" aria-label="Sezioni di Electro Academy">
-          {NAV.map((n) => (
-            <button key={n.id} onClick={() => go(n.id)} aria-current={current === n.id ? 'page' : undefined} className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[0.65625rem] ${current === n.id ? 'text-blue-300' : 'text-slate-400'}`}>
+          {MOBILE.map((n) => (
+            <button key={n.id} onClick={() => go(n.id)} aria-current={current === n.id || (n.id === 'menu' && !MOBILE.some((m) => m.id === current)) ? 'page' : undefined} className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[0.65625rem] ${current === n.id ? 'text-blue-300' : 'text-slate-400'}`}>
               {n.icon}
               {n.label}
             </button>
@@ -99,6 +151,29 @@ export function EaApp({ classic }: { classic: ReactNode }) {
     </div>
   );
 }
+
+/** Menu completo per gli schermi piccoli. */
+function MenuView() {
+  const go = useEa((s) => s.go);
+  return (
+    <div className="mx-auto max-w-xl space-y-4">
+      {GROUPS.map((g) => (
+        <section key={g.title}>
+          <h2 className="mb-2 text-[0.75rem] font-semibold uppercase tracking-wider text-slate-500">{g.title}</h2>
+          <div className="grid grid-cols-2 gap-2">
+            {g.items.map((n) => (
+              <button key={n.id} onClick={() => go(n.id)} className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-left text-[0.875rem] text-slate-200">
+                <span className="text-blue-300">{n.icon}</span>
+                {n.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+void ALL_NAV;
 
 // ------------------------------------------------------------------ comuni
 
@@ -171,7 +246,7 @@ function Dashboard() {
         <div>
           <h1 className="text-[1.5rem] font-bold tracking-tight text-white">Electro Academy</h1>
           <p className="text-[0.8125rem] text-slate-400">
-            Livello {level.n}: {level.label} · {Math.round(completion(state) * 100)}% del percorso
+            Livello {level.n}: {level.label} · {level.xp.toLocaleString('it-IT')} XP · {Math.round(completion(state) * 100)}% del percorso
           </p>
         </div>
         <button onClick={() => go('impostazioni')} aria-label="Impostazioni" className="ml-auto rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-200 lg:hidden">

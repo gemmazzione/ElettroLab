@@ -3,7 +3,25 @@ import { addMinutes, loadState, recordExam, saveState, type Attempt, type EaStat
 import type { Verdict } from './grading';
 
 /** Sezioni di Electro Academy */
-export type EaView = 'dashboard' | 'percorso' | 'lezione' | 'esame' | 'ripasso' | 'competenze' | 'impostazioni' | 'altro';
+export type EaView =
+  | 'dashboard'
+  | 'percorso'
+  | 'lezione'
+  | 'esame'
+  | 'ripasso'
+  | 'competenze'
+  | 'impostazioni'
+  | 'altro'
+  | 'cantiere'
+  | 'flashcard'
+  | 'quaderno'
+  | 'tutor'
+  | 'simulatori'
+  | 'calcolatori'
+  | 'guasti'
+  | 'componenti'
+  | 'traguardi'
+  | 'menu';
 
 interface EaStore {
   state: EaState;
@@ -18,6 +36,8 @@ interface EaStore {
   startExam: (kind: ExamKind, scope: string, qids: string[], timed?: boolean) => void;
   finishExam: (results: { qid: string; verdict: Verdict }[], durationS: number) => Attempt;
   tick: (min: number) => void;
+  /** Aggiornamento generico dello stato (preferiti, flashcard, quaderno, troubleshooting) */
+  update: (fn: (s: EaState) => EaState) => void;
   setSettings: (patch: Partial<EaState['settings']>) => void;
   reload: () => void;
   replace: (s: EaState) => void;
@@ -43,6 +63,7 @@ export const useEa = create<EaStore>((set, get) => ({
     return attempt;
   },
   tick: (min) => set({ state: saveState(addMinutes(get().state, min)) }),
+  update: (fn) => set({ state: saveState(fn(get().state)) }),
   setSettings: (patch) => set({ state: saveState({ ...get().state, settings: { ...get().state.settings, ...patch } }) }),
   reload: () => set({ state: loadState() }),
   replace: (s) => set({ state: saveState(s, false) }),
