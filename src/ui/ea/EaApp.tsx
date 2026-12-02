@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Award, BookMarked, BookOpen, Bot, Calculator, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, Cpu, Flame, GraduationCap, HardHat, Layers, LayoutDashboard, Library, Lightbulb, ListChecks, Menu, NotebookPen, Play, Settings, Target, TrendingUp, Wrench } from 'lucide-react';
 import { MODULES, SESSIONS, sessionById } from '../../academy/ea/curriculum';
-import { questionById } from '../../academy/ea/index';
+import { LESSONS, questionById } from '../../academy/ea/index';
 import { completion, dueReviews, hasContent, isDone, lastDays, nextExam, nextSession, plannedSession, skillStats, streak, techLevel, today, totalMinutes } from '../../academy/ea/progress';
 import { useEa, type EaView } from '../../academy/ea/store';
 import { TIPS } from '../../academy/ea/tips';
@@ -415,7 +415,7 @@ function Course() {
       <div>
         <h1 className="text-[1.375rem] font-bold text-white">Percorso formativo</h1>
         <p className="text-[0.8125rem] text-slate-400">
-          26 settimane, 182 sessioni da circa 60 minuti: 6 lezioni e un giorno di ripasso con esame ogni settimana. Pronte le prime 14 lezioni; le altre sono segnate «in preparazione».
+          26 settimane, 182 sessioni da circa 60 minuti: 6 lezioni e un giorno di ripasso con esame ogni settimana. Pronte {LESSONS.length} lezioni su {SESSIONS.filter((s) => s.kind === 'lesson').length}; le altre sono segnate «in preparazione».
         </p>
       </div>
       {MODULES.map((m) => {

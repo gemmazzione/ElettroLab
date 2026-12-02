@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Timer, XCircle } from 'lucide-react';
 import { moduleById, reviewScope, SESSIONS, sessionById } from '../../academy/ea/curriculum';
 import { fmtAnswer, grade, type Answer, type Verdict } from '../../academy/ea/grading';
-import { lessonContent, questionById, type Question } from '../../academy/ea/index';
+import { LESSONS, lessonContent, questionById, type Question } from '../../academy/ea/index';
 import { examQuestions, isDone } from '../../academy/ea/progress';
 import { useEa } from '../../academy/ea/store';
 import { LessonDiagram } from './Diagrams';
@@ -120,7 +120,7 @@ export function LessonView() {
         {head}
         <Box tone="warn">
           <p className="text-[0.875rem] leading-relaxed text-amber-100">
-            Il contenuto di questa lezione non è ancora stato scritto e verificato. Nel percorso sono pronte le prime 14 lezioni del modulo 1; le altre arriveranno progressivamente, segnalate così finché non sono complete.
+            Il contenuto di questa lezione non è ancora stato scritto e verificato. Nel percorso sono pronte {LESSONS.length} lezioni; le altre arriveranno progressivamente, segnalate così finché non sono complete.
           </p>
         </Box>
         {nav}

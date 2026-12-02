@@ -13,14 +13,18 @@ describe('Electro Academy: percorso', () => {
     expect(new Set(SESSIONS.map((s) => s.id)).size).toBe(182);
     expect(MODULES.length).toBe(10);
   });
-  it('le prime 14 lezioni hanno contenuto completo', () => {
-    const first = SESSIONS.filter((s) => s.kind === 'lesson').slice(0, 14);
-    for (const s of first) {
+  it('i moduli 1, 2 e 3 hanno tutte le lezioni con contenuto completo', () => {
+    const full = SESSIONS.filter((s) => s.kind === 'lesson' && ['m1', 'm2', 'm3'].includes(s.moduleId));
+    expect(full.length).toBe(54);
+    for (const s of full) {
       const l = lessonContent(s.id);
       expect(l, s.id).toBeTruthy();
       for (const k of ['objectives', 'review', 'theory', 'physics', 'formulas', 'examples', 'site', 'mistakes', 'tips', 'exercises', 'summary', 'exam'] as const) expect(l![k].length, `${s.id}.${k}`).toBeGreaterThan(0);
+      expect(l!.exam.length, `${s.id} esame`).toBeGreaterThanOrEqual(5);
     }
-    expect(LESSONS.length).toBe(14);
+    // ogni lezione con contenuto corrisponde a una sessione del percorso, senza duplicati
+    expect(new Set(LESSONS.map((l) => l.id)).size).toBe(LESSONS.length);
+    for (const l of LESSONS) expect(SESSIONS.some((s) => s.id === l.id), l.id).toBe(true);
   });
   it('almeno 100 domande, risposte coerenti; almeno 40 chicche', () => {
     const qs = allQuestions();
@@ -176,5 +180,27 @@ describe('Electro Academy: contenuti fasi 2 e 3', () => {
     expect(badges(s).every((b) => !b.earned)).toBe(true);
     const { state } = recordExam(s, 'lesson', 'm1-l1', [{ qid: 'm1-l1-q1', verdict: 'correct' }], 10);
     expect(badges(state).find((b) => b.id === 'primo-esame')!.earned).toBe(true);
+  });
+});
+
+import katex from 'katex';
+
+describe('Electro Academy: formule', () => {
+  it('ogni formula LaTeX delle lezioni è valida per KaTeX e i $ sono appaiati', () => {
+    const texts: string[] = [];
+    const collect = (v: unknown) => {
+      if (typeof v === 'string') texts.push(v);
+      else if (Array.isArray(v)) v.forEach(collect);
+      else if (v && typeof v === 'object') Object.values(v).forEach(collect);
+    };
+    for (const l of LESSONS) {
+      const { formulas, ...rest } = l;
+      collect(rest);
+      for (const f of formulas) expect(() => katex.renderToString(f.tex, { throwOnError: true, strict: 'ignore' }), `${l.id}: ${f.tex}`).not.toThrow();
+    }
+    for (const t of texts) {
+      expect((t.match(/\$/g) ?? []).length % 2, t).toBe(0);
+      for (const m of t.match(/\$[^$]+\$/g) ?? []) expect(() => katex.renderToString(m.slice(1, -1), { throwOnError: true, strict: 'ignore' }), m).not.toThrow();
+    }
   });
 });
