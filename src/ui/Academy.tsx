@@ -2,6 +2,7 @@ import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, GraduationCap, LogOu
 import { useState } from 'react';
 import { LESSONS, loadLessonProgress } from '../academy/lessons';
 import { LessonsView } from './Lessons';
+import { EaApp } from './ea/EaApp';
 import { CeiPathView } from './CeiPath';
 import { ALL_CARDS } from '../academy/cei';
 import { EXERCISES, exerciseById } from '../academy/exercises';
@@ -12,8 +13,13 @@ import { useStore } from '../store/projectStore';
 /** Scheda aperta dell'Accademia (ricordata durante la sessione). */
 let lastTab: 'lezioni' | 'esercizi' | 'cei' = 'lezioni';
 
-/** Pagina dell'Accademia: lezioni per tema e livello, esercizi nel simulatore. */
+/** Accademia: Electro Academy (percorso, esami, ripasso) con le sezioni storiche raggiungibili da «Altro». */
 export function AcademyView() {
+  return <EaApp classic={<ClassicAcademy />} />;
+}
+
+/** Sezioni storiche dell'Accademia: lezioni per tema e livello, esercizi nel simulatore, percorso CEI. */
+function ClassicAcademy() {
   const progress = useStore((s) => s.progress);
   const start = useStore((s) => s.startExercise);
   const [tab, setTabState] = useState(lastTab);

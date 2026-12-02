@@ -204,6 +204,26 @@ try {
             upsertState($u['id'], ['pv' => $json]);
             ok();
 
+        // -------------------------------------------------------------- Electro Academy: progressi
+        case 'ea':
+            $u = requireUser();
+            ensureExtras();
+            $st = db()->prepare('SELECT ea FROM el_state WHERE user_id = ?');
+            $st->execute([$u['id']]);
+            $v = $st->fetchColumn();
+            ok(['ea' => is_string($v) ? json_decode($v, true) : null]);
+
+        case 'ea_save':
+            $u = requireUser();
+            ensureExtras();
+            $b = body();
+            $json = json_encode($b['ea'] ?? null, JSON_UNESCAPED_UNICODE);
+            if ($json === false || strlen($json) > MAX_STATE_BYTES) {
+                fail(413, 'Dati troppo grandi.');
+            }
+            upsertState($u['id'], ['ea' => $json]);
+            ok();
+
         // -------------------------------------------------------------- ripasso del percorso CEI 64-8
         case 'cei':
             $u = requireUser();

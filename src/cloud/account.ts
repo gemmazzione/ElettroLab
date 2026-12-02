@@ -7,6 +7,8 @@ import { loadCurrent, replaceLibrary, storeCurrentLocal, validateProject } from 
 import { mergeLibraries, usePvDesign, validLibrary } from '../pvdesign/store';
 import { mergePlants, useImpianto, validPlants } from '../impianto/store';
 import { loadCeiProgress, mergeCeiProgress, replaceCeiProgress, type CeiProgress } from '../academy/cei';
+import { useEa } from '../academy/ea/store';
+import { mergeStates, normalizeState } from '../academy/ea/progress';
 import { DEMO_PROJECTS } from '../projects/demos';
 import { useStore } from '../store/projectStore';
 import { api, ApiError, type AccountUser } from './api';
@@ -85,6 +87,7 @@ export const useAccount = create<AccountState>((set, get) => ({
     useStore.setState({ progress: loadProgress() });
     usePvDesign.getState().reload();
     useImpianto.getState().reload();
+    useEa.getState().reload();
     set({ phase: 'signed-out', user: null, sync: 'idle', syncError: null, dataVersion: get().dataVersion + 1 });
   },
 }));
@@ -98,7 +101,8 @@ const newer = (a: Project | null, b: Project | null): Project | null => {
 /** Carica i dati dell'account e attiva la sincronizzazione. */
 async function enterAccount(user: AccountUser, interactive: boolean): Promise<void> {
   // I progetti FV si leggono a parte: un server non ancora aggiornato non ha questa azione.
-  const [lib, state, pv, imp, cei] = await Promise.all([api.projects(), api.state(), api.pv().catch(() => null), api.impianti().catch(() => null), api.cei().catch(() => null)]);
+  const [lib, state, pv, imp, cei, ea] = await Promise.all([api.projects(), api.state(), api.pv().catch(() => null), api.impianti().catch(() => null), api.cei().catch(() => null), api.ea().catch(() => null)]);
+  const beforeEa = useEa.getState().state;
   const beforeCei = loadCeiProgress();
   const beforeImp = { currentId: useImpianto.getState().currentId, plants: useImpianto.getState().plants };
   const before = useStore.getState().project;
@@ -131,11 +135,17 @@ async function enterAccount(user: AccountUser, interactive: boolean): Promise<vo
   const cloudCei = cei?.cei && typeof cei.cei === 'object' ? (cei.cei as CeiProgress) : null;
   const ceiAll = mergeCeiProgress(cloudCei, interactive ? beforeCei : loadCeiProgress());
   replaceCeiProgress(ceiAll);
+  // Electro Academy
+  useEa.getState().reload();
+  const cloudEa = ea?.ea ? normalizeState(ea.ea) : null;
+  const eaAll = mergeStates(cloudEa, interactive ? beforeEa : useEa.getState().state);
+  withoutSync(() => useEa.getState().replace(eaAll));
   useAccount.setState((s) => ({ phase: 'signed-in', user, dataVersion: s.dataVersion + 1, sync: 'idle', syncError: null }));
 
   if (pvLib && pv && JSON.stringify(pvLib) !== JSON.stringify(cloudPv)) queue({ type: 'pv', data: pvLib });
   if (impLib && imp && JSON.stringify(impLib) !== JSON.stringify(cloudImp)) queue({ type: 'impianti', data: impLib });
   if (cei && JSON.stringify(ceiAll) !== JSON.stringify(cloudCei ?? {})) queue({ type: 'cei', data: ceiAll });
+  if (ea && JSON.stringify(eaAll) !== JSON.stringify(cloudEa)) queue({ type: 'ea', data: eaAll });
   const accountCurrent = newer(cachedCurrent, cloudCurrent);
   if (!interactive) {
     // Sessione già aperta (ricarica della pagina): si riprende il lavoro dell'account.
@@ -157,6 +167,17 @@ async function enterAccount(user: AccountUser, interactive: boolean): Promise<vo
 const DEBOUNCE_MS = { current: 3000, lessons: 1000, exercises: 1000 } as const;
 let pvTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingPv: unknown = undefined;
+let eaTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingEa: unknown = undefined;
+
+function flushEa(): Promise<void> {
+  if (eaTimer) clearTimeout(eaTimer);
+  eaTimer = null;
+  if (pendingEa === undefined) return chain;
+  const data = pendingEa;
+  pendingEa = undefined;
+  return run(() => api.saveEa(data));
+}
 let ceiTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingCei: unknown = undefined;
 
@@ -225,7 +246,7 @@ function flushState(): Promise<void> {
 }
 
 export function flushPending(): Promise<void> {
-  return flushPv().then(flushImp).then(flushCei).then(flushState);
+  return flushPv().then(flushImp).then(flushCei).then(flushEa).then(flushState);
 }
 
 function queue(e: PersistEvent): void {
@@ -250,6 +271,11 @@ function queue(e: PersistEvent): void {
       pendingPv = e.data;
       if (pvTimer) clearTimeout(pvTimer);
       pvTimer = setTimeout(() => void flushPv(), 4000);
+      return;
+    case 'ea':
+      pendingEa = e.data;
+      if (eaTimer) clearTimeout(eaTimer);
+      eaTimer = setTimeout(() => void flushEa(), 5000);
       return;
     case 'cei':
       pendingCei = e.data;

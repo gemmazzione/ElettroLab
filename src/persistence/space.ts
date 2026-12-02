@@ -46,7 +46,8 @@ export type PersistEvent =
   | { type: 'exercises'; data: unknown }
   | { type: 'pv'; data: unknown }
   | { type: 'impianti'; data: unknown }
-  | { type: 'cei'; data: unknown };
+  | { type: 'cei'; data: unknown }
+  | { type: 'ea'; data: unknown };
 
 type Listener = (e: PersistEvent) => void;
 const listeners = new Set<Listener>();
